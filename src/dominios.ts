@@ -149,7 +149,7 @@ async function bodyOf(request: Request): Promise<Command | null> {
   }
 }
 
-function makeAuth(env: Bindings, reset: (token: string) => void) {
+function makeAuth(env: Bindings, reset: (token: string, id: string) => void) {
   return betterAuth({
     appName: "Dominios",
     baseURL: ORIGIN,
@@ -175,8 +175,8 @@ function makeAuth(env: Bindings, reset: (token: string) => void) {
       minPasswordLength: 15,
       maxPasswordLength: 128,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: ({ token }) => {
-        reset(token);
+      sendResetPassword: ({ token, user }) => {
+        reset(token, user.id);
         return Promise.resolve();
       },
     },
@@ -226,7 +226,9 @@ async function enter(
   // Better Auth requires an email identifier. Users only supply a username.
   const email = `${normalized}@players.invalid`;
   let resetToken = "";
-  const { api } = makeAuth(env, (token) => {
+  let resetUser = "";
+  const { api } = makeAuth(env, (token, id) => {
+    resetUser = id;
     resetToken = token;
   });
   const db = env.DOMINIOS_DB;
@@ -234,23 +236,35 @@ async function enter(
     if (typeof input.code !== "string") {
       return error("Falta el código de recuperación.");
     }
+    const previous = digest(input.code);
+    const claim = randomBytes(32).toString("hex");
     const claimed = await db
       .prepare(
-        'UPDATE player SET recovery_hash=NULL WHERE recovery_hash=? AND user_id=(SELECT id FROM "user" WHERE username=?) RETURNING user_id'
+        'UPDATE player SET recovery_hash=? WHERE recovery_hash=? AND user_id=(SELECT id FROM "user" WHERE username=?) RETURNING user_id'
       )
-      .bind(digest(input.code), normalized)
-      .first();
+      .bind(claim, previous, normalized)
+      .first<{ user_id: string }>();
     if (!claimed) {
       return error("Nombre o código incorrecto.", 403);
     }
-    await api.requestPasswordReset({ body: { email }, headers });
-    if (!resetToken) {
-      throw new Error("Reset unavailable");
+    try {
+      await api.requestPasswordReset({ body: { email }, headers });
+      if (!resetToken || resetUser !== claimed.user_id) {
+        throw new Error("Reset unavailable");
+      }
+      await api.resetPassword({
+        body: { token: resetToken, newPassword: password },
+        headers,
+      });
+    } catch (cause) {
+      await db
+        .prepare(
+          "UPDATE player SET recovery_hash=? WHERE user_id=? AND recovery_hash=?"
+        )
+        .bind(previous, claimed.user_id, claim)
+        .run();
+      throw cause;
     }
-    await api.resetPassword({
-      body: { token: resetToken, newPassword: password },
-      headers,
-    });
   }
   const result =
     action === "register"
