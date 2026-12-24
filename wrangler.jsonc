@@ -3,11 +3,28 @@
   "name": "me",
   "compatibility_date": "2025-09-02",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry",
+  "main": "src/worker.ts",
   "observability": {
     "logs": {
       "enabled": false,
       "invocation_logs": true
     }
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "DOMINIOS_LIMIT",
+      "namespace_id": "60714629",
+      "simple": {
+        "limit": 40,
+        "period": 60
+      }
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DOMINIOS_DB",
+      "database_name": "dominios-ataschz",
+      "database_id": "local-dominios"
+    }
+  ]
 }
