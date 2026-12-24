@@ -76,7 +76,20 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
   assert.equal((await call("session")).user, null);
   await call("register", player, "", 403, "https://other.invalid");
   await call("register", { ...player, password: "short" }, "", 400);
+  await call("engine", player, "", 401);
   const one = await call("register", player);
+  await call("engine", other, one.cookie, 409);
+  const engine = await mf.dispatchFetch(`${origin}/api/dominios/engine`, {
+    method: "POST",
+    headers: { origin, "content-type": "application/json", cookie: one.cookie },
+    body: JSON.stringify({ name: player.name }),
+  });
+  assert.equal(engine.status, 200);
+  assert.equal(engine.headers.get("content-type"), "application/wasm");
+  assert.deepEqual(
+    new Uint8Array(await engine.arrayBuffer()),
+    new Uint8Array(await readFile("src/dominios.wasm"))
+  );
   assert.equal(one.user, player.name);
   assert.equal((await call("session", {}, one.cookie)).user, player.name);
   await call("register", { ...player, name: "player_one" }, "", 409);
@@ -96,6 +109,7 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
   );
   await call("load", { name: player.name }, two.cookie, 409);
   await call("logout", { name: player.name }, one.cookie);
+  await call("engine", player, one.cookie, 401);
   await call("load", { name: player.name }, one.cookie, 401);
   const login = await call("login", player);
   assert.deepEqual(

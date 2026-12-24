@@ -4,6 +4,8 @@ import { betterAuth } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { username } from "better-auth/plugins/username";
 
+import engine from "./dominios.wasm?url&inline";
+
 export interface Bindings {
   DOMINIOS_AUTH_SECRET: string;
   DOMINIOS_DB: D1Database;
@@ -14,7 +16,14 @@ const USER = /^[a-zA-Z0-9_]{3,20}$/;
 const ORIGIN = "https://ataschz.me";
 const MAX_BODY = 96 * 1024;
 const ENTRY = new Set(["register", "login", "recover"]);
-const PRIVATE = new Set(["session", "logout", "save", "load", "delete"]);
+const PRIVATE = new Set([
+  "session",
+  "logout",
+  "save",
+  "load",
+  "delete",
+  "engine",
+]);
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 
@@ -349,6 +358,18 @@ async function authenticated(
   const { user } = session;
   if (action !== "session" && user.name !== input.name) {
     return error("La cuenta ha cambiado. Recarga la página.", 409);
+  }
+  if (action === "engine") {
+    const bytes = Uint8Array.from(atob(engine.split(",")[1]), (c) =>
+      c.charCodeAt(0)
+    );
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": "application/wasm",
+        "Cache-Control": "private, no-store",
+        "Cross-Origin-Resource-Policy": "same-origin",
+      },
+    });
   }
   if (action === "delete" || action === "logout") {
     if (action === "delete" && !validPassword(input.password)) {
