@@ -1,5 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { D1Database, RateLimit } from "@cloudflare/workers-types";
+import type {
+  D1Database,
+  DurableObjectNamespace,
+  RateLimit,
+} from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
 import { isAPIError } from "better-auth/api";
 import { username } from "better-auth/plugins/username";
@@ -10,6 +14,7 @@ export interface Bindings {
   DOMINIOS_AUTH_SECRET: string;
   DOMINIOS_DB: D1Database;
   DOMINIOS_LIMIT: RateLimit;
+  DOMINIOS_SALA: DurableObjectNamespace;
 }
 
 const USER = /^[a-zA-Z0-9_]{3,20}$/;
@@ -472,9 +477,66 @@ async function authenticated(
   return reply(await profile(env.DOMINIOS_DB, user, action === "load"));
 }
 
+const CODE = /^[A-HJ-NP-Z2-9]{5}$/;
+const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const VERSION = /^[0-9a-f]{16}$/;
+
+// Hands a signed-in player over to the room of their match. The leader comes
+// from the account, never from the browser.
+async function enterRoom(request: Request, env: Bindings, url: URL) {
+  const { headers } = request;
+  if (
+    request.headers.get("upgrade") !== "websocket" ||
+    url.origin !== ORIGIN ||
+    headers.get("origin") !== ORIGIN
+  ) {
+    return error("Solicitud no permitida.", 403);
+  }
+  const key = `ip:${headers.get("cf-connecting-ip") ?? "local"}`;
+  if (!(await env.DOMINIOS_LIMIT.limit({ key })).success) {
+    return limited();
+  }
+  const session = await makeAuth(env, () => undefined).api.getSession({
+    headers,
+  });
+  if (!session) {
+    return error("La sesión ha caducado. Vuelve a entrar.", 401);
+  }
+  const { user, caudillo } = await profile(env.DOMINIOS_DB, session.user);
+  const map = Number(url.searchParams.get("mapa") ?? 0);
+  const version = url.searchParams.get("version") ?? "";
+  let code = url.searchParams.get("codigo");
+  const fresh = code === null;
+  code ??= Array.from(randomBytes(5), (n) => LETTERS[n % 32]).join("");
+  if (
+    !(caudillo && CODE.test(code) && VERSION.test(version) && inRange(map, 3))
+  ) {
+    return error("Sala inválida.");
+  }
+  const { story: _, ...leader } = caudillo;
+  const query = new URLSearchParams({
+    codigo: code,
+    desde: String(Number(url.searchParams.get("desde")) || 0),
+    mapa: String(map),
+    version,
+    ...(fresh && { nueva: "1" }),
+  });
+  const seat = { caudillo: leader, id: session.user.id, user };
+  const rooms = env.DOMINIOS_SALA;
+  return rooms.get(rooms.idFromName(code)).fetch(`${ORIGIN}/?${query}`, {
+    headers: {
+      upgrade: "websocket",
+      "x-seat": encodeURIComponent(JSON.stringify(seat)),
+    },
+  }) as unknown as Promise<Response>;
+}
+
 export async function accounts(request: Request, env: Bindings) {
   const url = new URL(request.url);
   const action = url.pathname.slice("/api/dominios/".length);
+  if (action === "duelo") {
+    return enterRoom(request, env, url);
+  }
   if (!(ENTRY.has(action) || PRIVATE.has(action))) {
     return error("Ruta desconocida.", 404);
   }

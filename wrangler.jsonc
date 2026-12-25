@@ -20,6 +20,10 @@
       }
     }
   ],
+  "durable_objects": {
+    "bindings": [{ "name": "DOMINIOS_SALA", "class_name": "Sala" }]
+  },
+  "migrations": [{ "tag": "salas", "new_sqlite_classes": ["Sala"] }],
   "d1_databases": [
     {
       "binding": "DOMINIOS_DB",
