@@ -1,0 +1,2 @@
+ALTER TABLE player ADD COLUMN caudillo TEXT;
+ALTER TABLE player ADD COLUMN caudillo_revision INTEGER NOT NULL DEFAULT 0;

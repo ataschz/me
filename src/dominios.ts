@@ -23,6 +23,7 @@ const PRIVATE = new Set([
   "load",
   "delete",
   "engine",
+  "caudillo",
 ]);
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -42,6 +43,8 @@ const error = (message: string, status = 400) =>
   reply({ error: message }, status);
 const limited = () => error("Demasiados intentos. Espera un minuto.", 429);
 interface Command {
+  caudillo?: Caudillo;
+  caudilloRevision?: number;
   code?: string;
   name: string;
   password?: string;
@@ -96,6 +99,7 @@ function validSave(save: Snapshot | undefined): save is Snapshot {
     (data[0] - 32) % 24 !== 0 ||
     data[2] !== 0 ||
     data[8] !== save.civ ||
+    !inRange(data[13], 3) ||
     data[20] !== save.enemy
   ) {
     return false;
@@ -199,13 +203,22 @@ interface Player {
 
 async function profile(db: D1Database, user: Player, load = false) {
   const row = await db
-    .prepare("SELECT revision, snapshot FROM player WHERE user_id = ?")
+    .prepare(
+      "SELECT revision, snapshot, caudillo, caudillo_revision FROM player WHERE user_id = ?"
+    )
     .bind(user.id)
-    .first<{ revision: number; snapshot: string | null }>();
+    .first<{
+      revision: number;
+      snapshot: string | null;
+      caudillo: string | null;
+      caudillo_revision: number;
+    }>();
   const save: Snapshot | null = row?.snapshot ? JSON.parse(row.snapshot) : null;
   return {
     user: user.name,
     revision: row?.revision ?? 0,
+    caudillo: row?.caudillo ? JSON.parse(row.caudillo) : null,
+    caudilloRevision: row?.caudillo_revision ?? 0,
     saved: save
       ? { civ: save.civ, map: save.map, seconds: save.data[1] }
       : null,
@@ -335,11 +348,76 @@ async function saveGame(db: D1Database, input: Command, user: Player) {
       409
     );
   }
-  return reply({
-    user: user.name,
-    revision: row.revision,
-    saved: { civ, map, seconds: data[1] },
-  });
+  return reply(await profile(db, user));
+}
+
+interface Caudillo {
+  emblem: number;
+  faction: number;
+  first: string;
+  last: string;
+  portrait: number;
+  skill: number;
+  story: string;
+}
+
+const PERSONAL_NAME = /^\p{L}[\p{L}\p{M} '’.-]{0,27}$/u;
+function readLeader(value?: Caudillo): Caudillo | null {
+  if (
+    !value ||
+    typeof value.first !== "string" ||
+    typeof value.last !== "string" ||
+    typeof value.story !== "string"
+  ) {
+    return null;
+  }
+  const first = value.first.trim().normalize("NFC");
+  const last = value.last.trim().normalize("NFC");
+  const story = value.story.trim().normalize("NFC");
+  const { faction, portrait, emblem, skill } = value;
+  if (
+    !(
+      PERSONAL_NAME.test(first) &&
+      PERSONAL_NAME.test(last) &&
+      story.length <= 280 &&
+      inRange(faction, 4) &&
+      inRange(portrait, 7) &&
+      inRange(emblem, 3) &&
+      inRange(skill, 3) &&
+      skill > 0
+    )
+  ) {
+    return null;
+  }
+  return { first, last, story, faction, portrait, emblem, skill };
+}
+
+async function saveLeader(db: D1Database, input: Command, user: Player) {
+  const leader = readLeader(input.caudillo);
+  const revision = input.caudilloRevision;
+  if (
+    !leader ||
+    typeof revision !== "number" ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0
+  ) {
+    return error(
+      "Revisá los datos del caudillo. Usá letras para el nombre y el apellido."
+    );
+  }
+  const row = await db
+    .prepare(
+      "UPDATE player SET caudillo=?, caudillo_revision=caudillo_revision+1 WHERE user_id=? AND caudillo_revision=? RETURNING caudillo_revision"
+    )
+    .bind(JSON.stringify(leader), user.id, revision)
+    .first();
+  if (!row) {
+    return error(
+      "El caudillo cambió en otra sesión. Recargá la página para ver los cambios.",
+      409
+    );
+  }
+  return reply(await profile(db, user));
 }
 
 async function authenticated(
@@ -384,6 +462,9 @@ async function authenticated(
           })
         : await auth.api.signOut({ headers, returnHeaders: true });
     return reply({ user: null }, 200, result.headers);
+  }
+  if (action === "caudillo") {
+    return saveLeader(env.DOMINIOS_DB, input, user);
   }
   if (action === "save") {
     return saveGame(env.DOMINIOS_DB, input, user);

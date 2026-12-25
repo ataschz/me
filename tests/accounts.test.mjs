@@ -39,8 +39,10 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
   });
   t.after(() => mf.dispose());
   const db = await mf.getD1Database("DOMINIOS_DB");
-  const sql = await readFile("migrations/0001_better_auth.sql", "utf8");
-  await db.exec(sql.replaceAll("\n", " ").replaceAll(";", ";\n").trim());
+  for (const file of (await readdir("migrations")).sort()) {
+    const sql = await readFile(`migrations/${file}`, "utf8");
+    await db.exec(sql.replaceAll("\n", " ").replaceAll(";", ";\n").trim());
+  }
   async function call(
     action,
     body = {},
@@ -78,6 +80,45 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
   await call("register", { ...player, password: "short" }, "", 400);
   await call("engine", player, "", 401);
   const one = await call("register", player);
+  assert.equal(one.caudillo, null);
+  const caudillo = {
+    first: "María",
+    last: "Pérez",
+    story: "Nació en La Rioja.",
+    faction: 4,
+    portrait: 6,
+    emblem: 2,
+    skill: 1,
+  };
+  const command = { name: player.name, caudillo, caudilloRevision: 0 };
+  await call("caudillo", command, "", 401);
+  for (const invalid of [
+    { faction: 5 },
+    { first: " " },
+    { story: "a".repeat(281) },
+    { emblem: -1 },
+    { portrait: 8 },
+    { skill: 0 },
+  ]) {
+    await call(
+      "caudillo",
+      { ...command, caudillo: { ...caudillo, ...invalid } },
+      one.cookie,
+      400
+    );
+  }
+  const created = await call("caudillo", command, one.cookie);
+  assert.deepEqual(created.caudillo, caudillo);
+  assert.equal(created.caudilloRevision, 1);
+  await call("caudillo", command, one.cookie, 409);
+  caudillo.skill = 2;
+  const edited = await call(
+    "caudillo",
+    { ...command, caudilloRevision: 1 },
+    one.cookie
+  );
+  assert.equal(edited.caudilloRevision, 2);
+  assert.equal(edited.revision, 0);
   await call("engine", other, one.cookie, 409);
   const engine = await mf.dispatchFetch(`${origin}/api/dominios/engine`, {
     method: "POST",
@@ -103,6 +144,8 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
   await call("save", { name: player.name, save, revision: 0 }, one.cookie);
   await call("save", { name: player.name, save, revision: 0 }, one.cookie, 409);
   const two = await call("register", other);
+  assert.equal(two.caudillo, null);
+  await call("caudillo", command, two.cookie, 409);
   assert.equal(
     (await call("load", { name: other.name }, two.cookie)).save,
     null
@@ -122,6 +165,8 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
     code: one.recoveryCode,
   };
   const recovered = await call("recover", recovery);
+  assert.deepEqual(recovered.caudillo, caudillo);
+  assert.deepEqual(login.caudillo, caudillo);
   assert.notEqual(recovered.recoveryCode, one.recoveryCode);
   await call("recover", recovery, "", 403);
   await call("load", { name: player.name }, login.cookie, 401);
