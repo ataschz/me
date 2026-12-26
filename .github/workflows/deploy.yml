@@ -18,7 +18,7 @@ jobs:
 
       - run: bun run build
 
-      - run: node --test tests/accounts.test.mjs
+      - run: node --test "tests/*.test.mjs"
 
       - name: Verify personal Cloudflare account
         env:

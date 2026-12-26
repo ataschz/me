@@ -9,11 +9,16 @@ import { isAPIError } from "better-auth/api";
 import { username } from "better-auth/plugins/username";
 
 import engine from "./dominios.wasm?url&inline";
+import { Refusal, world } from "./mundo";
 
 export interface Bindings {
   DOMINIOS_AUTH_SECRET: string;
+  DOMINIOS_BATALLA: DurableObjectNamespace;
   DOMINIOS_DB: D1Database;
+  DOMINIOS_JUEGO: RateLimit;
   DOMINIOS_LIMIT: RateLimit;
+  DOMINIOS_MUNDO: DurableObjectNamespace;
+  DOMINIOS_PRISA?: string;
   DOMINIOS_SALA: DurableObjectNamespace;
 }
 
@@ -29,6 +34,7 @@ const PRIVATE = new Set([
   "delete",
   "engine",
   "caudillo",
+  "mundo",
 ]);
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -52,6 +58,7 @@ interface Command {
   caudilloRevision?: number;
   code?: string;
   name: string;
+  order?: Record<string, unknown>;
   password?: string;
   revision?: number;
   save?: Snapshot;
@@ -425,6 +432,58 @@ async function saveLeader(db: D1Database, input: Command, user: Player) {
   return reply(await profile(db, user));
 }
 
+async function seatOf(db: D1Database, user: Player) {
+  const { caudillo } = await profile(db, user);
+  if (!caudillo) {
+    return null;
+  }
+  const { story: _, ...leader } = caudillo;
+  return { caudillo: leader, id: user.id, user: user.name };
+}
+
+async function playWorld(env: Bindings, input: Command, user: Player) {
+  const seat = await seatOf(env.DOMINIOS_DB, user);
+  if (!(seat && input.order && typeof input.order === "object")) {
+    return error("Creá tu caudillo para entrar al mundo.");
+  }
+  try {
+    const state = await world<object>(env, "orden", {
+      order: input.order,
+      seat,
+    });
+    return reply({ ...state, user: user.name });
+  } catch (cause) {
+    if (cause instanceof Refusal) {
+      return error(cause.message, 409);
+    }
+    throw cause;
+  }
+}
+
+async function leaveAccount(
+  env: Bindings,
+  auth: Auth,
+  action: string,
+  input: Command,
+  headers: Headers,
+  id: string
+) {
+  if (action === "logout") {
+    const out = await auth.api.signOut({ headers, returnHeaders: true });
+    return reply({ user: null }, 200, out.headers);
+  }
+  if (!validPassword(input.password)) {
+    return error("Introduce tu contraseña.", 403);
+  }
+  const gone = await auth.api.deleteUser({
+    body: { password: input.password },
+    headers,
+    returnHeaders: true,
+  });
+  await world(env, "olvidar", { id });
+  return reply({ user: null }, 200, gone.headers);
+}
+
 async function authenticated(
   env: Bindings,
   action: string,
@@ -455,20 +514,23 @@ async function authenticated(
     });
   }
   if (action === "delete" || action === "logout") {
-    if (action === "delete" && !validPassword(input.password)) {
-      return error("Introduce tu contraseña.", 403);
-    }
-    const result =
-      action === "delete"
-        ? await auth.api.deleteUser({
-            body: { password: input.password },
-            headers,
-            returnHeaders: true,
-          })
-        : await auth.api.signOut({ headers, returnHeaders: true });
-    return reply({ user: null }, 200, result.headers);
+    return leaveAccount(env, auth, action, input, headers, user.id);
+  }
+  if (action === "mundo") {
+    return playWorld(env, input, user);
   }
   if (action === "caudillo") {
+    const { faction } = await world<{ faction: number | null }>(
+      env,
+      "faccion",
+      { id: user.id }
+    );
+    if (faction !== null && input.caudillo?.faction !== faction) {
+      return error(
+        "Tu caudillo ya gobierna un asentamiento y no puede cambiar de facción.",
+        409
+      );
+    }
     return saveLeader(env.DOMINIOS_DB, input, user);
   }
   if (action === "save") {
@@ -481,12 +543,12 @@ const CODE = /^[A-HJ-NP-Z2-9]{5}$/;
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const VERSION = /^[0-9a-f]{16}$/;
 
-// Hands a signed-in player over to the room of their match. The leader comes
-// from the account, never from the browser.
-async function enterRoom(request: Request, env: Bindings, url: URL) {
+// Both kinds of match start the same way: a page of this site, a session and a
+// leader taken from the account, never from the browser.
+async function greet(request: Request, env: Bindings, url: URL) {
   const { headers } = request;
   if (
-    request.headers.get("upgrade") !== "websocket" ||
+    headers.get("upgrade") !== "websocket" ||
     url.origin !== ORIGIN ||
     headers.get("origin") !== ORIGIN
   ) {
@@ -502,33 +564,81 @@ async function enterRoom(request: Request, env: Bindings, url: URL) {
   if (!session) {
     return error("La sesión ha caducado. Vuelve a entrar.", 401);
   }
-  const { user, caudillo } = await profile(env.DOMINIOS_DB, session.user);
-  const map = Number(url.searchParams.get("mapa") ?? 0);
+  const seat = await seatOf(env.DOMINIOS_DB, session.user);
   const version = url.searchParams.get("version") ?? "";
+  return seat && VERSION.test(version)
+    ? { seat, version }
+    : error("Sala inválida.");
+}
+function connect(
+  rooms: DurableObjectNamespace,
+  room: string,
+  query: Record<string, string>,
+  seat: unknown
+) {
+  return rooms
+    .get(rooms.idFromName(room))
+    .fetch(`${ORIGIN}/?${new URLSearchParams(query)}`, {
+      headers: {
+        upgrade: "websocket",
+        "x-seat": encodeURIComponent(JSON.stringify(seat)),
+      },
+    }) as unknown as Promise<Response>;
+}
+
+async function enterRoom(request: Request, env: Bindings, url: URL) {
+  const guest = await greet(request, env, url);
+  if (guest instanceof Response) {
+    return guest;
+  }
+  const map = Number(url.searchParams.get("mapa") ?? 0);
   let code = url.searchParams.get("codigo");
   const fresh = code === null;
   code ??= Array.from(randomBytes(5), (n) => LETTERS[n % 32]).join("");
-  if (
-    !(caudillo && CODE.test(code) && VERSION.test(version) && inRange(map, 3))
-  ) {
+  if (!(CODE.test(code) && inRange(map, 3))) {
     return error("Sala inválida.");
   }
-  const { story: _, ...leader } = caudillo;
-  const query = new URLSearchParams({
-    codigo: code,
-    desde: String(Number(url.searchParams.get("desde")) || 0),
-    mapa: String(map),
-    version,
-    ...(fresh && { nueva: "1" }),
-  });
-  const seat = { caudillo: leader, id: session.user.id, user };
-  const rooms = env.DOMINIOS_SALA;
-  return rooms.get(rooms.idFromName(code)).fetch(`${ORIGIN}/?${query}`, {
-    headers: {
-      upgrade: "websocket",
-      "x-seat": encodeURIComponent(JSON.stringify(seat)),
+  return connect(
+    env.DOMINIOS_SALA,
+    code,
+    {
+      codigo: code,
+      desde: String(Number(url.searchParams.get("desde")) || 0),
+      mapa: String(map),
+      version: guest.version,
+      ...(fresh && { nueva: "1" }),
     },
-  }) as unknown as Promise<Response>;
+    guest.seat
+  );
+}
+
+// The world says who may fight and with what. The room then runs the battle.
+async function enterBattle(request: Request, env: Bindings, url: URL) {
+  const guest = await greet(request, env, url);
+  if (guest instanceof Response) {
+    return guest;
+  }
+  try {
+    const id = url.searchParams.get("id") ?? "";
+    const place = await world<{ fight: { id: string } }>(env, "entrar", {
+      id,
+      seat: guest.seat,
+    });
+    return await connect(
+      env.DOMINIOS_BATALLA,
+      place.fight.id,
+      {
+        desde: String(Number(url.searchParams.get("desde")) || 0),
+        version: guest.version,
+      },
+      place
+    );
+  } catch (cause) {
+    if (cause instanceof Refusal) {
+      return error(cause.message, 409);
+    }
+    throw cause;
+  }
 }
 
 export async function accounts(request: Request, env: Bindings) {
@@ -536,6 +646,9 @@ export async function accounts(request: Request, env: Bindings) {
   const action = url.pathname.slice("/api/dominios/".length);
   if (action === "duelo") {
     return enterRoom(request, env, url);
+  }
+  if (action === "batalla") {
+    return enterBattle(request, env, url);
   }
   if (!(ENTRY.has(action) || PRIVATE.has(action))) {
     return error("Ruta desconocida.", 404);
@@ -556,7 +669,9 @@ export async function accounts(request: Request, env: Bindings) {
     return reply({ user: null });
   }
   const key = `ip:${headers.get("cf-connecting-ip") ?? "local"}`;
-  if (!(await env.DOMINIOS_LIMIT.limit({ key })).success) {
+  // Ruling a province takes more calls than signing in.
+  const limit = action === "mundo" ? env.DOMINIOS_JUEGO : env.DOMINIOS_LIMIT;
+  if (!(await limit.limit({ key })).success) {
     return limited();
   }
   const body = action === "session" ? { name: "" } : await bodyOf(request);

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { Miniflare } from "miniflare";
+import { listen, origin, site } from "./site.mjs";
 
-const origin = "https://ataschz.me";
 const player = {
   name: "Player_One",
   password: randomBytes(18).toString("hex"),
@@ -24,28 +23,7 @@ save.data[0] = 944;
 save.data[8] = 4;
 save.data[20] = 3;
 test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
-  const mf = new Miniflare({
-    modules: [
-      { type: "ESModule", path: "dist/server/index.js" },
-      ...(await readdir("dist/server/assets"))
-        .filter((f) => f.endsWith(".js"))
-        .map((f) => ({ type: "ESModule", path: `dist/server/assets/${f}` })),
-    ],
-    compatibilityDate: "2025-09-02",
-    compatibilityFlags: ["nodejs_compat"],
-    d1Databases: ["DOMINIOS_DB"],
-    durableObjects: {
-      DOMINIOS_SALA: { className: "Sala", useSQLite: true },
-    },
-    ratelimits: { DOMINIOS_LIMIT: { simple: { limit: 40, period: 60 } } },
-    bindings: { DOMINIOS_AUTH_SECRET: randomBytes(32).toString("base64") },
-  });
-  t.after(() => mf.dispose());
-  const db = await mf.getD1Database("DOMINIOS_DB");
-  for (const file of (await readdir("migrations")).sort()) {
-    const sql = await readFile(`migrations/${file}`, "utf8");
-    await db.exec(sql.replaceAll("\n", " ").replaceAll(";", ";\n").trim());
-  }
+  const { db, mf } = await site(t);
   async function call(
     action,
     body = {},
@@ -93,41 +71,7 @@ test("Dominios accounts on the compiled Cloudflare worker", async (t) => {
           },
         }
       );
-      const socket = res.webSocket;
-      if (!socket) {
-        return { status: res.status };
-      }
-      const inbox = [];
-      const waiting = [];
-      socket.addEventListener("message", ({ data }) => {
-        inbox.push(JSON.parse(data));
-        for (const check of waiting) {
-          check();
-        }
-      });
-      socket.accept();
-      const next = (want) =>
-        new Promise((resolve, reject) => {
-          const timeout = setTimeout(
-            () => reject(new Error(`Missing ${want}`)),
-            5000
-          );
-          const check = () => {
-            const n = inbox.findIndex(want);
-            if (n >= 0) {
-              clearTimeout(timeout);
-              waiting.splice(waiting.indexOf(check), 1);
-              resolve(inbox.splice(0, n + 1).at(-1));
-            }
-          };
-          waiting.push(check);
-          check();
-        });
-      return {
-        next,
-        close: () => socket.close(1000),
-        send: (m) => socket.send(JSON.stringify(m)),
-      };
+      return listen(res);
     };
     const type = (t) => (m) => m.t === t;
     assert.equal((await enter("", { mapa: 1 })).status, 401);

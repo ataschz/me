@@ -18,12 +18,27 @@
         "limit": 40,
         "period": 60
       }
+    },
+    {
+      "name": "DOMINIOS_JUEGO",
+      "namespace_id": "60714630",
+      "simple": {
+        "limit": 150,
+        "period": 60
+      }
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "DOMINIOS_SALA", "class_name": "Sala" }]
+    "bindings": [
+      { "name": "DOMINIOS_SALA", "class_name": "Sala" },
+      { "name": "DOMINIOS_MUNDO", "class_name": "Mundo" },
+      { "name": "DOMINIOS_BATALLA", "class_name": "Batalla" }
+    ]
   },
-  "migrations": [{ "tag": "salas", "new_sqlite_classes": ["Sala"] }],
+  "migrations": [
+    { "tag": "salas", "new_sqlite_classes": ["Sala"] },
+    { "tag": "mundo", "new_sqlite_classes": ["Mundo", "Batalla"] }
+  ],
   "d1_databases": [
     {
       "binding": "DOMINIOS_DB",

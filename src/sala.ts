@@ -1,4 +1,5 @@
 import type { DurableObjectState, WebSocket } from "@cloudflare/workers-types";
+import { readOrder, SURRENDER, type Turn } from "./motor";
 
 declare const WebSocketPair: new () => { 0: WebSocket; 1: WebSocket };
 
@@ -12,10 +13,7 @@ const LONGEST = 3 * 3_600_000;
 const EMPTY = 10 * 60_000;
 const SAVE_EVERY = 50;
 const PER_TURN = 20;
-const SURRENDER = 7;
 
-type Order = [number, number[], number, number, number, number];
-type Turn = [number, Order][];
 interface Seat {
   caudillo: Record<string, unknown>;
   id: string;
@@ -34,30 +32,6 @@ interface Room {
 interface Badge {
   ready: boolean;
   team: number;
-}
-
-function readOrder(value: unknown): Order | null {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  const [op, ids = [], target = 0, kind = 0, x = 0, z = 0] = value;
-  const whole = (n: unknown, max: number) =>
-    Number.isInteger(n) && (n as number) >= 0 && (n as number) <= max;
-  if (
-    !(
-      whole(op, SURRENDER) &&
-      Array.isArray(ids) &&
-      ids.length <= 248 &&
-      ids.every((id) => whole(id, 6000)) &&
-      whole(target, 6000) &&
-      whole(kind, 14) &&
-      Number.isFinite(x) &&
-      Number.isFinite(z)
-    )
-  ) {
-    return null;
-  }
-  return [op, ids, target, kind, x, z];
 }
 
 const key = (turn: number) => `t${String(turn).padStart(7, "0")}`;
