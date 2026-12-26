@@ -214,6 +214,19 @@ function makeAuth(env: Bindings, reset: (token: string, id: string) => void) {
   });
 }
 type Auth = ReturnType<typeof makeAuth>;
+
+/** Better Auth reads the whole schema of the database before its first answer.
+ * It does so once, and everyone who comes later finds it ready. */
+let ready: Auth | undefined;
+async function sharedAuth(env: Bindings): Promise<Auth> {
+  if (!ready) {
+    const auth = makeAuth(env, () => undefined);
+    // Kept only when finished: a request must not wait for the work of another.
+    await auth.$context;
+    ready = auth;
+  }
+  return ready;
+}
 interface Player {
   id: string;
   name: string;
@@ -500,7 +513,7 @@ async function authenticated(
   headers: Headers,
   ctx: ExecutionContext
 ) {
-  const auth: Auth = makeAuth(env, () => undefined);
+  const auth = await sharedAuth(env);
   const session = await auth.api.getSession({ headers });
   if (!session) {
     return action === "session"
@@ -585,9 +598,8 @@ async function greet(request: Request, env: Bindings, url: URL) {
   if (!(await env.DOMINIOS_LIMIT.limit({ key })).success) {
     return limited();
   }
-  const session = await makeAuth(env, () => undefined).api.getSession({
-    headers,
-  });
+  const auth = await sharedAuth(env);
+  const session = await auth.api.getSession({ headers });
   if (!session) {
     return error("La sesión ha caducado. Vuelve a entrar.", 401);
   }
