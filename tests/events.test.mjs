@@ -129,7 +129,8 @@ async function trades(t) {
   assert.equal(fight.won, true);
   assert.deepEqual(fight.loot, new Array(4).fill(rule(17, deal.level)));
   state = await wait((s) => s.marches.length === 0);
-  await ask({ ...march, troops: [0, 0, 0] }, "a quién atacar");
+  // Without the caudillo, who may have come back wounded.
+  await ask({ ...march, troops: [1, 0, 0], hero: false }, "a quién atacar");
 
   // A drought halves the harvest until wells or rain.
   const wet = state.towns[0];

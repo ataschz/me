@@ -341,6 +341,8 @@ export class Mundo {
         };
       case "censo":
         return this.census(body.since, now);
+      case "respaldo":
+        return this.copy(now);
       case "olvidar":
         return this.forget(body.id, now);
       default:
@@ -1781,6 +1783,24 @@ export class Mundo {
       dayOf(now),
       what
     );
+  }
+
+  /** Every row of the world, to keep somewhere else. */
+  private copy(now: number) {
+    const names = this.sql
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\' ORDER BY name"
+      )
+      .toArray();
+    return {
+      at: now,
+      tables: Object.fromEntries(
+        names.map(({ name }) => [
+          name,
+          this.sql.exec(`SELECT * FROM "${name}"`).toArray(),
+        ])
+      ),
+    };
   }
 
   private census(since: string, now: number) {

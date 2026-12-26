@@ -66,6 +66,8 @@ test("Only the owner sees the numbers of the game", async (t) => {
   const guest = await join("guest", PHONE);
   await call("metricas", {}, undefined, 401);
   await call("metricas", {}, guest, 404);
+  await call("respaldo", {}, undefined, 401);
+  await call("respaldo", {}, guest, 404);
   await db.exec(
     `INSERT INTO staff (user_id) SELECT id FROM "user" WHERE username='owner'`
   );
@@ -148,6 +150,9 @@ test("Only the owner sees the numbers of the game", async (t) => {
   await insert.bind(dayOf(born + DAY), seen.user_id).run();
 
   const m = await call("metricas", {}, owner);
+  const copy = await call("respaldo", {}, owner);
+  assert.equal(copy.tables.town.filter((r) => r.owner).length, m.world.towns);
+  assert.ok(copy.tables.player.length && copy.at > 0);
   assert.deepEqual(m.back, [
     { back: 1, n: 1 },
     { back: 1, n: 1 },

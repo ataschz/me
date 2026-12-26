@@ -40,6 +40,7 @@ const PRIVATE = new Set([
   "mundo",
   "pulso",
   "metricas",
+  "respaldo",
 ]);
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -506,6 +507,22 @@ async function leaveAccount(
   return reply({ user: null }, 200, gone.headers);
 }
 
+/** Nobody else learns that this exists. */
+async function forStaff(
+  env: Bindings,
+  action: string,
+  user: { id: string; name: string }
+) {
+  if (!(await isStaff(env.DOMINIOS_DB, user.id))) {
+    return error("Ruta desconocida.", 404);
+  }
+  const data =
+    action === "metricas"
+      ? await metrics(env)
+      : await world<object>(env, "respaldo", {});
+  return reply({ ...data, user: user.name });
+}
+
 async function authenticated(
   env: Bindings,
   action: string,
@@ -530,10 +547,8 @@ async function authenticated(
     await pulse(db, input.pulse, agent);
     return reply({ user: user.name });
   }
-  if (action === "metricas") {
-    return (await isStaff(db, user.id))
-      ? reply({ ...(await metrics(env)), user: user.name })
-      : error("Ruta desconocida.", 404);
+  if (action === "metricas" || action === "respaldo") {
+    return forStaff(env, action, user);
   }
   if (action === "session" || action === "mundo") {
     // Counting visits never delays nor breaks the game.
