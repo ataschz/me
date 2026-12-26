@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type {
   D1Database,
   DurableObjectNamespace,
+  ExecutionContext,
   RateLimit,
 } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
@@ -9,6 +10,7 @@ import { isAPIError } from "better-auth/api";
 import { username } from "better-auth/plugins/username";
 
 import engine from "./dominios.wasm?url&inline";
+import { isStaff, knock, metrics, type Pulse, pulse, touch } from "./metricas";
 import { Refusal, world } from "./mundo";
 
 export interface Bindings {
@@ -36,6 +38,8 @@ const PRIVATE = new Set([
   "engine",
   "caudillo",
   "mundo",
+  "pulso",
+  "metricas",
 ]);
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -61,6 +65,7 @@ interface Command {
   name: string;
   order?: Record<string, unknown>;
   password?: string;
+  pulse?: Pulse;
   revision?: number;
   save?: Snapshot;
 }
@@ -217,7 +222,7 @@ interface Player {
 async function profile(db: D1Database, user: Player, load = false) {
   const row = await db
     .prepare(
-      "SELECT revision, snapshot, caudillo, caudillo_revision FROM player WHERE user_id = ?"
+      "SELECT revision, snapshot, caudillo, caudillo_revision, EXISTS(SELECT 1 FROM staff WHERE staff.user_id=player.user_id) AS staff FROM player WHERE user_id = ?"
     )
     .bind(user.id)
     .first<{
@@ -225,6 +230,7 @@ async function profile(db: D1Database, user: Player, load = false) {
       snapshot: string | null;
       caudillo: string | null;
       caudillo_revision: number;
+      staff: number;
     }>();
   const save: Snapshot | null = row?.snapshot ? JSON.parse(row.snapshot) : null;
   return {
@@ -236,6 +242,8 @@ async function profile(db: D1Database, user: Player, load = false) {
       ? { civ: save.civ, map: save.map, seconds: save.data[1] }
       : null,
     save: load ? save : undefined,
+    // Whoever runs the game also sees its numbers.
+    staff: row?.staff ? true : undefined,
   };
 }
 
@@ -489,7 +497,8 @@ async function authenticated(
   env: Bindings,
   action: string,
   input: Command,
-  headers: Headers
+  headers: Headers,
+  ctx: ExecutionContext
 ) {
   const auth: Auth = makeAuth(env, () => undefined);
   const session = await auth.api.getSession({ headers });
@@ -501,6 +510,23 @@ async function authenticated(
   const { user } = session;
   if (action !== "session" && user.name !== input.name) {
     return error("La cuenta ha cambiado. Recarga la página.", 409);
+  }
+  const { DOMINIOS_DB: db } = env;
+  const agent = headers.get("user-agent");
+  if (action === "pulso") {
+    await pulse(db, input.pulse, agent);
+    return reply({ user: user.name });
+  }
+  if (action === "metricas") {
+    return (await isStaff(db, user.id))
+      ? reply({ ...(await metrics(env)), user: user.name })
+      : error("Ruta desconocida.", 404);
+  }
+  if (action === "session" || action === "mundo") {
+    // Counting visits never delays nor breaks the game.
+    ctx.waitUntil(
+      touch(db, user.id, agent, input.order?.op).catch(() => undefined)
+    );
   }
   if (action === "engine") {
     const bytes = Uint8Array.from(atob(engine.split(",")[1]), (c) =>
@@ -642,7 +668,19 @@ async function enterBattle(request: Request, env: Bindings, url: URL) {
   }
 }
 
-export async function accounts(request: Request, env: Bindings) {
+/** Counts a visit without a session, unless somebody insists too much. */
+async function welcome(env: Bindings, headers: Headers) {
+  const key = `puerta:${headers.get("cf-connecting-ip") ?? "local"}`;
+  if ((await env.DOMINIOS_LIMIT.limit({ key })).success) {
+    await knock(env.DOMINIOS_DB);
+  }
+}
+
+export async function accounts(
+  request: Request,
+  env: Bindings,
+  ctx: ExecutionContext
+) {
   const url = new URL(request.url);
   const action = url.pathname.slice("/api/dominios/".length);
   if (action === "duelo") {
@@ -667,6 +705,7 @@ export async function accounts(request: Request, env: Bindings) {
     action === "session" &&
     !headers.get("cookie")?.includes("dominios.session_token=")
   ) {
+    ctx.waitUntil(welcome(env, headers).catch(() => undefined));
     return reply({ user: null });
   }
   const key = `ip:${headers.get("cf-connecting-ip") ?? "local"}`;
@@ -682,7 +721,7 @@ export async function accounts(request: Request, env: Bindings) {
   try {
     return ENTRY.has(action)
       ? await enter(env, action, body, headers)
-      : await authenticated(env, action, body, headers);
+      : await authenticated(env, action, body, headers, ctx);
   } catch (e) {
     if (isAPIError(e)) {
       if (action === "register") {

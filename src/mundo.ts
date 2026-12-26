@@ -201,6 +201,7 @@ CREATE TABLE IF NOT EXISTS report (id INTEGER PRIMARY KEY AUTOINCREMENT, owner T
 CREATE INDEX IF NOT EXISTS report_owner ON report (owner, id);
 CREATE TABLE IF NOT EXISTS fate (owner TEXT PRIMARY KEY, at INTEGER NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS happening (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, owner TEXT NOT NULL, town INTEGER NOT NULL, province INTEGER NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, level INTEGER NOT NULL, terms TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS annal (day TEXT NOT NULL, what TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, what));
 `;
 export const CITY_NAMES = [
   "Buenos Aires",
@@ -240,6 +241,10 @@ export const CITY_NAMES = [
   "Copiapó",
   "Rio Grande",
 ];
+
+/** The day in Argentina, which does not change its clocks. */
+export const dayOf = (time: number) =>
+  new Date(time - 3 * HOUR).toISOString().slice(0, 10);
 
 /** Asks the world for something from another part of the site. */
 export async function world<T>(
@@ -316,6 +321,7 @@ export class Mundo {
       order: Record<string, unknown>;
       outcome: Outcome;
       seat: Seat;
+      since: string;
     },
     now: number
   ) {
@@ -326,13 +332,15 @@ export class Mundo {
       case "entrar":
         return this.enter(body.seat, body.id, now);
       case "resultado":
-        return this.settleBattle(body.id, body.outcome, now);
+        return this.settleBattle(body.id, body.outcome, now, true);
       case "faccion":
         return {
           faction: this.townsOf(body.id).length
             ? this.player(body.id)?.leader.faction
             : null,
         };
+      case "censo":
+        return this.census(body.since, now);
       case "olvidar":
         return this.forget(body.id, now);
       default:
@@ -1535,7 +1543,7 @@ export class Mundo {
     this.settleBattle(id, reckon(this.fight(battle).setup), now);
   }
 
-  private settleBattle(id: string, outcome: Outcome, now: number) {
+  private settleBattle(id: string, outcome: Outcome, now: number, led = false) {
     const [battle] = this.rows<Battle>("SELECT * FROM battle WHERE id=?", id);
     if (!battle?.since) {
       return;
@@ -1552,6 +1560,10 @@ export class Mundo {
     const attacker = this.player(battle.owner);
     const place = this.fight(battle).place;
     const conquered = Boolean(outcome.won && town?.city && attacker);
+    this.note(led ? "batalla:dirigida" : "batalla:sola", now);
+    if (conquered) {
+      this.note("conquista", now);
+    }
     let loot: Goods = [0, 0, 0, 0];
     if (outcome.won && !conquered) {
       loot = this.plunder(battle, town, outcome);
@@ -1762,6 +1774,42 @@ export class Mundo {
 
   // Events --------------------------------------------------------------------
 
+  /** Counts what happens in the world, day by day and without names. */
+  private note(what: string, now: number) {
+    this.sql.exec(
+      "INSERT INTO annal (day,what,n) VALUES (?,?,1) ON CONFLICT(day,what) DO UPDATE SET n=n+1",
+      dayOf(now),
+      what
+    );
+  }
+
+  private census(since: string, now: number) {
+    return {
+      annals: this.rows(
+        "SELECT what, SUM(n) AS n FROM annal WHERE day>=? GROUP BY what",
+        since
+      ),
+      cities: this.rows("SELECT 1 FROM town WHERE city>0 AND owner IS NOT NULL")
+        .length,
+      factions: this.rows(
+        "SELECT json_extract(leader,'$.faction') AS faction, COUNT(*) AS n FROM player WHERE id IN (SELECT owner FROM town) GROUP BY 1"
+      ),
+      live: {
+        battles: this.rows("SELECT 1 FROM battle WHERE since>0").length,
+        droughts: this.rows(
+          "SELECT 1 FROM happening WHERE kind='sequia' AND until>?",
+          now
+        ).length,
+        marches: this.rows("SELECT 1 FROM march").length,
+      },
+      rulers: this.rows(
+        "SELECT DISTINCT owner FROM town WHERE owner IS NOT NULL"
+      ).length,
+      towns: this.rows("SELECT 1 FROM town WHERE city=0 AND owner IS NOT NULL")
+        .length,
+    };
+  }
+
   /** Milliseconds of one of the spans the rules give in hours. */
   private spell(which: number) {
     return Math.round((rule(40, which) * HOUR) / this.haste);
@@ -1782,6 +1830,7 @@ export class Mundo {
   private begin(
     data: Partial<Happening> & Pick<Happening, "kind" | "since" | "until">
   ) {
+    this.note(`evento:${data.kind}`, data.since);
     this.sql.exec(
       "INSERT INTO happening (kind,owner,town,province,x,y,level,terms,since,until) VALUES (?,?,?,?,?,?,?,?,?,?)",
       data.kind,
@@ -1863,6 +1912,7 @@ export class Mundo {
       now,
       now + this.spell(WARNING)
     );
+    this.note("evento:malon", now);
     this.report(town.owner ?? "", now, {
       kind: "malon",
       name: alias(owner),
