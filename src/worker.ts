@@ -1,5 +1,6 @@
 import type { ExecutionContext } from "@cloudflare/workers-types";
 import start from "@tanstack/react-start/server-entry";
+import { keepCopy } from "./copias";
 import { accounts, type Bindings } from "./dominios";
 
 // biome-ignore lint/performance/noBarrelFile: Cloudflare finds these classes here.
@@ -13,5 +14,8 @@ export default {
       return accounts(request, env, ctx);
     }
     return start.fetch(request);
+  },
+  scheduled(_event: unknown, env: Bindings, ctx: ExecutionContext) {
+    ctx.waitUntil(keepCopy(env));
   },
 };

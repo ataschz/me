@@ -1,0 +1,58 @@
+name: Deploy Caudillos
+
+# The game lives in ataschz/caudillos and runs in its own Worker. The secrets of
+# the personal account are here, so its deploys start here too:
+#   gh workflow run caudillos.yml -R ataschz/me
+on:
+  workflow_dispatch:
+
+concurrency: caudillos
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify personal Cloudflare account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/verify-personal.sh
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ataschz/caudillos
+          path: caudillos
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install --frozen-lockfile
+        working-directory: caudillos
+
+      - run: bun run build
+        working-directory: caudillos
+
+      - run: node --test "tests/*.test.mjs"
+        working-directory: caudillos/servidor
+
+      - name: Apply D1 migrations
+        working-directory: caudillos/servidor
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DOMINIOS_D1_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun x wrangler d1 migrations apply DOMINIOS_DB --remote --config wrangler.jsonc
+
+      - uses: cloudflare/wrangler-action@v3
+        env:
+          DOMINIOS_AUTH_SECRET: ${{ secrets.DOMINIOS_AUTH_SECRET }}
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: caudillos/servidor
+          secrets: |
+            DOMINIOS_AUTH_SECRET
+          command: deploy

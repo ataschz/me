@@ -10,6 +10,8 @@
       "invocation_logs": true
     }
   },
+  // Copies of the world until the game moves to its own Worker.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "ratelimits": [
     {
       "name": "DOMINIOS_LIMIT",
