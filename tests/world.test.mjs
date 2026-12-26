@@ -12,7 +12,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 
 test("The world of Caudillos on the compiled worker", async (t) => {
-  const { mf } = await site(t, { DOMINIOS_PRISA: String(HASTE) }, 5000);
+  const { mf } = await site(
+    t,
+    { DOMINIOS_PRISA: String(HASTE), DOMINIOS_SUERTE: "calma" },
+    5000
+  );
   const blood = new WebAssembly.Instance(
     new WebAssembly.Module(await readFile("src/dominios.wasm"))
   ).exports;

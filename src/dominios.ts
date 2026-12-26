@@ -20,6 +20,7 @@ export interface Bindings {
   DOMINIOS_MUNDO: DurableObjectNamespace;
   DOMINIOS_PRISA?: string;
   DOMINIOS_SALA: DurableObjectNamespace;
+  DOMINIOS_SUERTE?: string;
 }
 
 const USER = /^[a-zA-Z0-9_]{3,20}$/;
