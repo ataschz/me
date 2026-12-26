@@ -1,21 +1,28 @@
-import type { ExecutionContext } from "@cloudflare/workers-types";
 import start from "@tanstack/react-start/server-entry";
-import { keepCopy } from "./copias";
-import { accounts, type Bindings } from "./dominios";
 
-// biome-ignore lint/performance/noBarrelFile: Cloudflare finds these classes here.
-export { Batalla } from "./batalla";
-export { Mundo } from "./mundo";
-export { Sala } from "./sala";
+// Caudillos was born here and now has its own address.
+const CAUDILLOS = "https://caudillos.xyz";
+const MOVED = new Map([
+  ["/dominios", "/"],
+  ["/dominios.html", "/"],
+  ["/dominios/", "/"],
+  ["/dominios/panel", "/panel"],
+]);
 
 export default {
-  fetch(request: Request, env: Bindings, ctx: ExecutionContext) {
-    if (new URL(request.url).pathname.startsWith("/api/dominios/")) {
-      return accounts(request, env, ctx);
+  fetch(request: Request) {
+    const { pathname, search } = new URL(request.url);
+    const place = MOVED.get(pathname);
+    if (place) {
+      return Response.redirect(CAUDILLOS + place + search, 301);
+    }
+    // Pages of the game that stayed open show this to whoever plays.
+    if (pathname.startsWith("/api/dominios/")) {
+      return Response.json(
+        { error: "El juego se mudó a caudillos.xyz. Entrá ahí para seguir." },
+        { status: 410 }
+      );
     }
     return start.fetch(request);
-  },
-  scheduled(_event: unknown, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(keepCopy(env));
   },
 };

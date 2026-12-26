@@ -48,7 +48,16 @@ function Home() {
         >
           Workffee
         </a>
-        .
+        {" and "}
+        <a
+          className="underline decoration-zinc-400 underline-offset-2 hover:decoration-zinc-800 dark:decoration-zinc-600 dark:hover:decoration-zinc-300"
+          href="https://caudillos.xyz?utm_source=ataschz.com&utm_medium=web&utm_campaign=bio"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          Caudillos
+        </a>
+        , an online strategy game set in the Argentine civil wars.
       </p>
       <p className="mb-4">
         {

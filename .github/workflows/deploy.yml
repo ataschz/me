@@ -26,18 +26,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bash .github/scripts/verify-personal.sh
 
-      - name: Apply D1 migrations
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DOMINIOS_D1_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bun x wrangler d1 migrations apply DOMINIOS_DB --remote --config wrangler.jsonc
-
       - uses: cloudflare/wrangler-action@v3
-        env:
-          DOMINIOS_AUTH_SECRET: ${{ secrets.DOMINIOS_AUTH_SECRET }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          secrets: |
-            DOMINIOS_AUTH_SECRET
           command: deploy
