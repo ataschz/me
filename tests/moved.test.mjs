@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readdir } from "node:fs/promises";
 import test from "node:test";
-import { Miniflare } from "miniflare";
+import { Miniflare, Response } from "miniflare";
 
-test("The old addresses of the game lead to the new ones", async (t) => {
+test("The game has moved, and the home page stands without Substack", async (t) => {
   const assets = await readdir("dist/server/assets", { recursive: true });
   const mf = new Miniflare({
     modules: [
@@ -14,6 +14,8 @@ test("The old addresses of the game lead to the new ones", async (t) => {
     ],
     compatibilityDate: "2025-09-02",
     compatibilityFlags: ["nodejs_compat"],
+    // Substack refuses to answer.
+    outboundService: () => new Response("", { status: 429 }),
   });
   t.after(() => mf.dispose());
   const get = (path) =>
@@ -26,4 +28,7 @@ test("The old addresses of the game lead to the new ones", async (t) => {
   assert.equal(await leads("/dominios/panel"), "https://caudillos.xyz/panel");
   assert.equal((await get("/api/dominios/session")).status, 410);
   assert.equal((await get("/robots.txt")).status, 200);
+  const home = await get("/");
+  assert.equal(home.status, 200);
+  assert.ok((await home.text()).includes("https://caudillos.xyz"));
 });

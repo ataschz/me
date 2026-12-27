@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BlogPosts } from "~/components/blog-posts";
-import { getSubstackPosts } from "~/utils/blog";
+import { getSubstackPosts, type SubstackPost } from "~/utils/blog";
 
 export const Route = createFileRoute("/")({
-  loader: () => getSubstackPosts(),
+  // When Substack does not answer, the page goes on without its posts.
+  loader: () => getSubstackPosts().catch((): SubstackPost[] => []),
   component: Home,
 });
 

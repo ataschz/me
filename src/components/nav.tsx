@@ -51,6 +51,14 @@ export function Navbar() {
             >
               ☕️ workffee
             </a>
+            <a
+              className="relative m-1 flex whitespace-nowrap px-2 py-1 align-middle transition-all hover:text-zinc-500 dark:hover:text-zinc-400"
+              href="https://caudillos.xyz?utm_source=ataschz.com&utm_medium=web&utm_campaign=nav"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              🐎 caudillos
+            </a>
           </div>
         </nav>
       </div>
