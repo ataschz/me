@@ -49,10 +49,14 @@ jobs:
       - uses: cloudflare/wrangler-action@v3
         env:
           DOMINIOS_AUTH_SECRET: ${{ secrets.DOMINIOS_AUTH_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: caudillos/servidor
           secrets: |
             DOMINIOS_AUTH_SECRET
+            GOOGLE_CLIENT_ID
+            GOOGLE_CLIENT_SECRET
           command: deploy
