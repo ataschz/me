@@ -1,0 +1,94 @@
+name: Caudi-bot
+
+# The Discord bot of Caudillos. Its code is in ataschz/caudillos and it runs in
+# its own Worker, apart from the game:
+#   gh workflow run caudi-bot.yml -R ataschz/me -f que=ensayo
+#   gh workflow run caudi-bot.yml -R ataschz/me -f que=publicar
+#   gh workflow run caudi-bot.yml -R ataschz/me -f que=publicar -F prendido=true
+# Publishing without `prendido` leaves it silent, also if it was answering.
+on:
+  workflow_dispatch:
+    inputs:
+      que:
+        description: ensayo prueba los modelos sin tocar Discord; publicar sube el Worker
+        type: choice
+        options: [ensayo, publicar]
+        default: ensayo
+      prendido:
+        description: Al publicar, que conteste en Discord
+        type: boolean
+        default: false
+      modelo:
+        description: Ensayar solo los modelos con esto en el nombre (vacío, todos)
+        type: string
+        default: ""
+      rama:
+        description: Rama o commit de ataschz/caudillos
+        type: string
+        default: main
+
+concurrency: caudi-bot
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify personal Cloudflare account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/verify-personal.sh
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ataschz/caudillos
+          ref: ${{ inputs.rama }}
+          path: caudillos
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The rehearsal uses nothing that has to be installed.
+      - name: Rehearse the answers
+        if: inputs.que == 'ensayo'
+        working-directory: caudillos
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MODELO: ${{ inputs.modelo }}
+        run: node discord/ensayo.js "$MODELO"
+
+      - uses: oven-sh/setup-bun@v2
+        if: inputs.que == 'publicar'
+        with:
+          bun-version: latest
+
+      - name: Install and test
+        if: inputs.que == 'publicar'
+        working-directory: caudillos
+        run: |
+          bun install --frozen-lockfile
+          cd discord && node --test "tests/*.test.js"
+
+      # The token goes up together with the code, and is never printed.
+      - name: Publish
+        if: inputs.que == 'publicar'
+        working-directory: caudillos/discord
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          PRENDIDO: ${{ inputs.prendido && 'si' || '' }}
+        run: |
+          test -n "$DISCORD_BOT_TOKEN" || { echo "Falta el secret DISCORD_BOT_TOKEN."; exit 1; }
+          file="$RUNNER_TEMP/caudi.json"
+          trap 'rm -f "$file"' EXIT
+          (umask 077; jq -n '{DISCORD_BOT_TOKEN: (env.DISCORD_BOT_TOKEN | gsub("\\s"; ""))}' > "$file")
+          bun x wrangler deploy --config bot/wrangler.jsonc --secrets-file "$file" --var "CAUDI_PRENDIDO:$PRENDIDO"
