@@ -1,0 +1,47 @@
+name: Deploy panel de Caudillos
+
+# The panel lives in ataschz/caudillos and runs in its own Worker. The secrets of
+# the personal account are here, so its deploys start here too:
+#   gh workflow run caudillos-panel.yml -R ataschz/me
+on:
+  workflow_dispatch:
+
+concurrency: caudillos
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify personal Cloudflare account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/verify-personal.sh
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ataschz/caudillos
+          path: caudillos
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install --frozen-lockfile
+        working-directory: caudillos
+
+      - run: bun run build:panel
+        working-directory: caudillos
+
+      - run: bun run test
+        working-directory: caudillos/admin
+
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: caudillos/admin
+          command: deploy --config wrangler.jsonc
