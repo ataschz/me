@@ -1,0 +1,23 @@
+name: Errores de Caudillos
+# Solo lee, y solo muestra totales: lo que imprime es público.
+on:
+  push:
+    branches: [diag-gracia]
+permissions:
+  contents: read
+jobs:
+  mira:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify personal Cloudflare account
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bash .github/scripts/verify-personal.sh
+      - name: Solo totales
+        env:
+          CF: ${{ secrets.DOMINIOS_D1_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: timeout 100 node --no-warnings diag/fallas.mjs 2>&1 | grep -vi "token\|bearer"
