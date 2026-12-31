@@ -20,4 +20,4 @@ jobs:
         env:
           CF: ${{ secrets.DOMINIOS_D1_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: timeout 100 node --no-warnings diag/fallas.mjs 2>&1 | grep -vi "token\|bearer"
+        run: timeout 100 node --no-warnings diag/cuenta.mjs 2>&1 | grep -vi "token\|bearer"
