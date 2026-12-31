@@ -3,7 +3,7 @@ const fail = (e) => { console.log("falló", e?.name, e?.message); process.exitCo
 const { CF, API, ACC } = process.env, base = `https://api.cloudflare.com/client/v4/accounts/${ACC}`;
 const call = async (path, token, init = {}) => { const r = await fetch(base + path, { ...init, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" } }); const j = await r.json().catch(() => ({})); if (!j.success) throw new Error(path.split("/")[1] + " " + r.status); return j.result; };
 const ask = async (sql) => (await call("/d1/database/cc11c78a-ec0f-45f5-aee7-9106bacacabb/query", CF, { method: "POST", body: JSON.stringify({ sql }) }))[0].results;
-const copies = () => ask("SELECT day, COUNT(*) AS parts, SUM(LENGTH(data)) AS size FROM backup GROUP BY day ORDER BY day DESC LIMIT 4");
+const copies = () => ask("SELECT day, COUNT(*) AS parts, SUM(LENGTH(data)) AS size FROM backup GROUP BY day ORDER BY day DESC LIMIT 14");
 const wait = (ms) => new Promise((d) => setTimeout(d, ms));
 const today = () => new Date().toISOString().slice(0, 10), path = "/workers/scripts/caudillos/schedules";
 const before = await copies(); console.log("antes", JSON.stringify(before));
