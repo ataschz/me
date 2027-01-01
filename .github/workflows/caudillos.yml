@@ -51,6 +51,8 @@ jobs:
           DOMINIOS_AUTH_SECRET: ${{ secrets.DOMINIOS_AUTH_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          DOMINIOS_VIGIA_HMAC: ${{ secrets.DOMINIOS_VIGIA_HMAC }}
+          DOMINIOS_VIGIA_REGLAS: ${{ secrets.DOMINIOS_VIGIA_REGLAS }}
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -59,4 +61,6 @@ jobs:
             DOMINIOS_AUTH_SECRET
             GOOGLE_CLIENT_ID
             GOOGLE_CLIENT_SECRET
+            DOMINIOS_VIGIA_HMAC
+            DOMINIOS_VIGIA_REGLAS
           command: deploy
