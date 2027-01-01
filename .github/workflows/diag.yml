@@ -8,7 +8,7 @@ permissions:
 jobs:
   mira:
     runs-on: ubuntu-latest
-    timeout-minutes: 28
+    timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
       - name: Verify personal Cloudflare account
@@ -21,4 +21,4 @@ jobs:
           CF: ${{ secrets.DOMINIOS_D1_TOKEN }}
           API: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: timeout 1560 node --no-warnings diag/copia.mjs 2>&1 | grep -vi "token\|bearer"
+        run: timeout 100 node --no-warnings diag/nombre.mjs 2>&1 | grep -vi "token\|bearer"
