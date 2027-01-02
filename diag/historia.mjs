@@ -1,6 +1,5 @@
 // Solo SELECT. El texto sale cifrado: el registro es público.
 import { createHash, publicEncrypt, randomBytes, createCipheriv } from "node:crypto";
-import { readFileSync } from "node:fs";
 const fail = (e) => { console.log("falló", e?.name); process.exit(1); };
 process.on("uncaughtException", fail); process.on("unhandledRejection", fail);
 const { CF, ACC } = process.env;
@@ -9,4 +8,4 @@ const mine = await ask(`SELECT u.id, u.username, p.caudillo FROM "user" u JOIN p
 console.log("coinciden", mine.length); if (mine.length !== 1) process.exit(0);
 const key = randomBytes(32), iv = randomBytes(12), c = createCipheriv("aes-256-gcm", key, iv);
 const body = Buffer.concat([c.update(JSON.stringify(mine[0])), c.final()]);
-console.log("CIFRADO", [publicEncrypt(readFileSync("diag/p.pem"), key), iv, c.getAuthTag(), body].map((b) => b.toString("base64")).join("."));
+console.log("CIFRADO", [publicEncrypt(Buffer.from("LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFtalNUN1ZYeEMrM01nblUxajBBUgpJWVlwc3A1UXlwaWlmeFNPNTd5ZVRDNDZTdGRaNjhxSmllNjJTdzhINmg0dmZlVFJVTlJRWDQ2V2F5NWVmamEyCkFlTGEwT2ZyeWJVWVE1a1hJekpSUTVESFZyQUgrU2lWVHRiYXpMUEhPdlJsbVNGWjZCd3crMEc1enZ2d1FwOFcKa2liZ01qVXM3RmtUOFdkK1pjbTBRczhZdXJOdkVubGNmUTd1eXRIOWlvOXl3WVYyUjlQWWNheHFFMFRNQXFWOQpNQnlBdERoKzZwR3g1YjVuY0JGQUlGNnVzMXMzanA0eVJHNk5zbTFuUWdXcVNxTkdNNldiaXVVV1FzL09YN0UwClRVcG03dkd6OWtsaFFlRE9idHVvYnhKbC8wSTFVSjEvTUMxeGUxeXpOdDhMalBVOW1IVWdCQ1dYbkNzbFg5ODYKcVFJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==", "base64"), key), iv, c.getAuthTag(), body].map((b) => b.toString("base64")).join("."));
