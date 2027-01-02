@@ -39,9 +39,10 @@ jobs:
       - run: bun run test
         working-directory: caudillos/admin
 
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: caudillos/admin
-          command: deploy --config wrangler.jsonc
+      # The version of the lockfile: the folder of the panel does not have one.
+      - name: Deploy
+        working-directory: caudillos/servidor
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun x wrangler deploy --config ../admin/wrangler.jsonc
